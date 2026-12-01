@@ -1,3 +1,9 @@
+// Raw PPG BLE streaming buffer for offline algorithm validation.
+// References:
+// InfiniTime Discussion #2113: https://github.com/InfiniTimeOrg/InfiniTime/discussions/2113
+// marcinkosztolowicz's heart-rate-debug-tools fork (HRS3300 BLE service): https://github.com/marcinkosztolowicz/InfiniTime/blob/heart-rate-debug-tools/FORK_DOC.md
+// InfiniTime Issue #397: https://github.com/JF002/InfiniTime/issues/397
+
 #pragma once
 
 #include <array>
@@ -18,11 +24,14 @@ namespace Pinetime {
       int HeartRate();
       void Reset(bool resetDaqBuffer);
       static constexpr int deltaTms = 100;
+      bool PopRawPpgSample(uint16_t& sample); // Zainab add for streaming raw PPG
+
       // Daq dataLength: Must be power of 2
       static constexpr uint16_t dataLength = 64;
       static constexpr uint16_t spectrumLength = dataLength >> 1;
-
+      
     private:
+
       // The sampling frequency (Hz) based on sampling time in milliseconds (DeltaTms)
       static constexpr float sampleFreq = 1000.0f / static_cast<float>(deltaTms);
       // The frequency resolution (Hz)
@@ -77,6 +86,15 @@ namespace Pinetime {
       // #### COMB FILTER STATE VARIABLES ####
       std::array<float, combN> comb_w1 = {0.0f, 0.0f, 0.0f};
       std::array<float, combN> comb_w2 = {0.0f, 0.0f, 0.0f};
+      
+      // #### RAW PPG STREAMING QUEUE ####
+      static constexpr size_t rawQueueSize = 64;
+      std::array<uint16_t, rawQueueSize> rawPpgQueue;
+      size_t queueHead = 0;
+      size_t queueTail = 0;
+      bool queueFull = false;
+
+      void PushRawPpgSample(uint16_t sample);
 
       // Pole-zero contraction factor for the comb filter notches (controls width of harmonic filtering)
       static constexpr float combAlpha = 0.95f;
@@ -108,6 +126,7 @@ namespace Pinetime {
       // update HR estimation functions (Zainab)
       float ProcessALNF(float input);
       void ApplyCombFilter(std::array<float, Ppg::dataLength>& data, float estimatedFreq);
+      
     };
   }
 }
