@@ -114,6 +114,12 @@ jobs:
       run:  |
         cmake --build build_lv_sim
 
+    - name: Set ref_name, but replace slashes with dashes.
+      shell: bash
+      env:
+        ref_name: ${{ github.head_ref || github.ref_name }}
+      run: echo "REF_NAME=${ref_name//\//-}" >> $GITHUB_ENV
+
     - name: Upload simulator executable
       uses: actions/upload-artifact@v4
       with:
