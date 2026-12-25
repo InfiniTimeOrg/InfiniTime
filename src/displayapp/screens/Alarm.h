@@ -42,6 +42,7 @@ namespace Pinetime {
         bool OnTouchEvent(TouchEvents event) override;
         void OnValueChanged();
         void StopAlerting();
+        void OnAlertTimeout();
 
       private:
         Controllers::AlarmController& alarmController;
@@ -76,6 +77,8 @@ namespace Pinetime {
         void HideInfo();
         void ToggleRecurrence();
         void UpdateAlarmTime();
+        void ClearScreen();
+        void ShowAlarmConfig(uint8_t alarmIndex);
         void ReturnToLauncher();
         Widgets::Counter hourCounter = Widgets::Counter(0, 23, jetbrains_mono_76);
         Widgets::Counter minuteCounter = Widgets::Counter(0, 59, jetbrains_mono_76);

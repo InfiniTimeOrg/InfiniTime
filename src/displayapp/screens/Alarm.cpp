@@ -41,7 +41,7 @@ static void btnEventHandler(lv_obj_t* obj, lv_event_t event) {
 
 static void StopAlarmTaskCallback(lv_task_t* task) {
   auto* screen = static_cast<Alarm*>(task->user_data);
-  screen->StopAlerting();
+  screen->OnAlertTimeout();
 }
 
 static void LauncherBtnEventHandler(lv_obj_t* obj, lv_event_t event) {
@@ -223,17 +223,31 @@ void Alarm::OnLauncherButtonClicked(lv_obj_t* obj) {
   for (uint8_t i = 0; i < Controllers::AlarmController::MaxAlarms; i++) {
     if (obj == alarmButtons[i]) {
       // Switch to config mode for this alarm
-      lv_style_reset(&launcherButtonStyle);
-      lv_obj_clean(lv_scr_act());
-      launcherMode = false;
-      CreateAlarmConfigUI(i);
+      ShowAlarmConfig(i);
       return;
     }
   }
 }
 
-void Alarm::ReturnToLauncher() {
+void Alarm::ClearScreen() {
   lv_obj_clean(lv_scr_act());
+  if (launcherMode) {
+    lv_style_reset(&launcherButtonStyle);
+  }
+  // These are used to check whether the widgets exist, so they must not outlive them
+  lblampm = nullptr;
+  txtMessage = nullptr;
+  btnMessage = nullptr;
+}
+
+void Alarm::ShowAlarmConfig(uint8_t alarmIndex) {
+  ClearScreen();
+  launcherMode = false;
+  CreateAlarmConfigUI(alarmIndex);
+}
+
+void Alarm::ReturnToLauncher() {
+  ClearScreen();
   launcherMode = true;
   CreateLauncherUI();
 }
@@ -242,7 +256,7 @@ Alarm::~Alarm() {
   if (alarmController.IsAlerting()) {
     StopAlerting();
   }
-  lv_obj_clean(lv_scr_act());
+  ClearScreen();
   alarmController.SaveAlarm();
 }
 
@@ -327,12 +341,21 @@ void Alarm::UpdateAlarmTime() {
 }
 
 void Alarm::SetAlerting() {
+  // The alarm can go off while the launcher, another alarm or the info box is displayed
+  const uint8_t alertingAlarmIndex = alarmController.AlertingAlarmIndex();
+  if (launcherMode || selectedAlarmIndex != alertingAlarmIndex || btnMessage != nullptr) {
+    ShowAlarmConfig(alertingAlarmIndex);
+  }
+
   lv_obj_set_hidden(btnBack, true);
   lv_obj_set_hidden(btnRecur, true);
   lv_obj_set_hidden(btnInfo, true);
   hourCounter.HideControls();
   minuteCounter.HideControls();
   lv_obj_set_hidden(btnStop, false);
+  if (taskStopAlarm != nullptr) {
+    lv_task_del(taskStopAlarm);
+  }
   taskStopAlarm = lv_task_create(StopAlarmTaskCallback, pdMS_TO_TICKS(60 * 1000), LV_TASK_PRIO_MID, this);
   motorController.StartRinging();
   wakeLock.Lock();
@@ -353,6 +376,11 @@ void Alarm::StopAlerting() {
   lv_indev_wait_release(lv_indev_get_act());
 }
 
+void Alarm::OnAlertTimeout() {
+  StopAlerting();
+  ReturnToLauncher();
+}
+
 void Alarm::ShowInfo() {
   if (btnMessage != nullptr) {
     return;
@@ -367,7 +395,7 @@ void Alarm::ShowInfo() {
   lv_obj_set_style_local_bg_color(btnMessage, LV_BTN_PART_MAIN, LV_STATE_DEFAULT, LV_COLOR_NAVY);
 
   if (alarmController.IsEnabled(selectedAlarmIndex)) {
-    auto timeToAlarm = alarmController.SecondsToAlarm();
+    auto timeToAlarm = alarmController.SecondsToAlarm(selectedAlarmIndex);
 
     auto daysToAlarm = timeToAlarm / 86400;
     auto hrsToAlarm = (timeToAlarm % 86400) / 3600;

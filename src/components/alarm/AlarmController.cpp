@@ -19,6 +19,8 @@
 #include "systemtask/SystemTask.h"
 #include "task.h"
 #include <chrono>
+#include <ctime>
+#include <limits>
 #include <libraries/log/nrf_log.h>
 
 using namespace Pinetime::Controllers;
@@ -76,48 +78,60 @@ void AlarmController::ScheduleNextAlarm() {
   // Determine the next alarm to schedule and set the timer
   xTimerStop(alarmTimer, 0);
 
-  nextAlarmIndex = CalculateNextAlarm();
-  if (nextAlarmIndex >= MaxAlarms) {
-    // No enabled alarms found
-    return;
-  }
+  const auto now = dateTimeController.CurrentDateTime();
+  uint32_t secondsToNextAlarm = std::numeric_limits<uint32_t>::max();
+  bool alarmFound = false;
 
-  auto now = dateTimeController.CurrentDateTime();
-  alarmTime = now;
-  time_t ttAlarmTime = std::chrono::system_clock::to_time_t(std::chrono::time_point_cast<std::chrono::system_clock::duration>(alarmTime));
-  tm* tmAlarmTime = std::localtime(&ttAlarmTime);
-
-  // If the time being set has already passed today,the alarm should be set for tomorrow
-  if (alarms[nextAlarmIndex].hours < dateTimeController.Hours() ||
-      (alarms[nextAlarmIndex].hours == dateTimeController.Hours() && alarms[nextAlarmIndex].minutes <= dateTimeController.Minutes())) {
-    tmAlarmTime->tm_mday += 1;
-    // tm_wday doesn't update automatically
-    tmAlarmTime->tm_wday = (tmAlarmTime->tm_wday + 1) % 7;
-  }
-
-  tmAlarmTime->tm_hour = alarms[nextAlarmIndex].hours;
-  tmAlarmTime->tm_min = alarms[nextAlarmIndex].minutes;
-  tmAlarmTime->tm_sec = 0;
-
-  // if alarm is in weekday-only mode, make sure it shifts to the next weekday
-  if (alarms[nextAlarmIndex].recurrence == RecurType::Weekdays) {
-    if (tmAlarmTime->tm_wday == 0) { // Sunday, shift 1 day
-      tmAlarmTime->tm_mday += 1;
-    } else if (tmAlarmTime->tm_wday == 6) { // Saturday, shift 2 days
-      tmAlarmTime->tm_mday += 2;
+  for (uint8_t i = 0; i < MaxAlarms; i++) {
+    if (!alarms[i].isEnabled) {
+      continue;
+    }
+    const uint32_t secondsToThisAlarm = SecondsToAlarm(alarms[i], now);
+    if (secondsToThisAlarm < secondsToNextAlarm) {
+      secondsToNextAlarm = secondsToThisAlarm;
+      nextAlarmIndex = i;
+      alarmFound = true;
     }
   }
-  tmAlarmTime->tm_isdst = -1; // use system timezone setting to determine DST
 
-  // now can convert back to a time_point
-  alarmTime = std::chrono::system_clock::from_time_t(std::mktime(tmAlarmTime));
-  auto secondsToAlarm = std::chrono::duration_cast<std::chrono::seconds>(alarmTime - now).count();
-  xTimerChangePeriod(alarmTimer, secondsToAlarm * configTICK_RATE_HZ, 0);
-  xTimerStart(alarmTimer, 0);
+  if (alarmFound) {
+    xTimerChangePeriod(alarmTimer, secondsToNextAlarm * configTICK_RATE_HZ, 0);
+    xTimerStart(alarmTimer, 0);
+  }
 }
 
-uint32_t AlarmController::SecondsToAlarm() const {
-  return std::chrono::duration_cast<std::chrono::seconds>(alarmTime - dateTimeController.CurrentDateTime()).count();
+uint32_t AlarmController::SecondsToAlarm(uint8_t index) const {
+  return SecondsToAlarm(alarms[index], dateTimeController.CurrentDateTime());
+}
+
+uint32_t AlarmController::SecondsToAlarm(const AlarmSettings& alarm, TimePoint now) {
+  const time_t ttNow = std::chrono::system_clock::to_time_t(std::chrono::time_point_cast<std::chrono::system_clock::duration>(now));
+  // std::localtime returns a buffer shared between all tasks, so use the reentrant version
+  tm tmAlarmTime;
+  localtime_r(&ttNow, &tmAlarmTime);
+
+  // If the time being set has already passed today, the alarm should be set for tomorrow
+  if (alarm.hours < tmAlarmTime.tm_hour || (alarm.hours == tmAlarmTime.tm_hour && alarm.minutes <= tmAlarmTime.tm_min)) {
+    tmAlarmTime.tm_mday += 1;
+    // tm_wday doesn't update automatically
+    tmAlarmTime.tm_wday = (tmAlarmTime.tm_wday + 1) % 7;
+  }
+
+  tmAlarmTime.tm_hour = alarm.hours;
+  tmAlarmTime.tm_min = alarm.minutes;
+  tmAlarmTime.tm_sec = 0;
+
+  // if alarm is in weekday-only mode, make sure it shifts to the next weekday
+  if (alarm.recurrence == RecurType::Weekdays) {
+    if (tmAlarmTime.tm_wday == 0) { // Sunday, shift 1 day
+      tmAlarmTime.tm_mday += 1;
+    } else if (tmAlarmTime.tm_wday == 6) { // Saturday, shift 2 days
+      tmAlarmTime.tm_mday += 2;
+    }
+  }
+  tmAlarmTime.tm_isdst = -1; // use system timezone setting to determine DST
+
+  return static_cast<uint32_t>(std::mktime(&tmAlarmTime) - ttNow);
 }
 
 void AlarmController::DisableAlarm(uint8_t index) {
@@ -168,7 +182,7 @@ void AlarmController::LoadSettingsFromFile() {
   }
 
   // Read version byte to determine format
-  uint8_t version;
+  uint8_t version = 0;
   fs.FileRead(&alarmFile, &version, sizeof(version));
   fs.FileSeek(&alarmFile, 0);
 
@@ -205,8 +219,9 @@ void AlarmController::SaveSettingsToFile() const {
   lfs_dir systemDir;
   if (fs.DirOpen("/.system", &systemDir) != LFS_ERR_OK) {
     fs.DirCreate("/.system");
+  } else {
+    fs.DirClose(&systemDir);
   }
-  fs.DirClose(&systemDir);
   lfs_file_t alarmFile;
   if (fs.FileOpen(&alarmFile, "/.system/alarm.dat", LFS_O_WRONLY | LFS_O_CREAT) != LFS_ERR_OK) {
     NRF_LOG_WARNING("[AlarmController] Failed to open alarm data file for saving");
@@ -216,53 +231,4 @@ void AlarmController::SaveSettingsToFile() const {
   fs.FileWrite(&alarmFile, reinterpret_cast<const uint8_t*>(alarms.data()), sizeof(alarms));
   fs.FileClose(&alarmFile);
   NRF_LOG_INFO("[AlarmController] Saved %u alarms with format version %u to file", MaxAlarms, alarmFormatVersion);
-}
-
-uint8_t AlarmController::CalculateNextAlarm() const {
-  auto now = dateTimeController.CurrentDateTime();
-  uint32_t minSecondsToAlarm = UINT32_MAX;
-  uint8_t nextIndex = MaxAlarms; // Invalid index means no alarm found
-
-  for (uint8_t i = 0; i < MaxAlarms; i++) {
-    if (!alarms[i].isEnabled) {
-      continue;
-    }
-
-    // Calculate seconds to this alarm
-    auto alarmTimePoint = now;
-    time_t ttAlarmTime =
-      std::chrono::system_clock::to_time_t(std::chrono::time_point_cast<std::chrono::system_clock::duration>(alarmTimePoint));
-    tm* tmAlarmTime = std::localtime(&ttAlarmTime);
-
-    // If the time has already passed today, schedule for tomorrow
-    if (alarms[i].hours < dateTimeController.Hours() ||
-        (alarms[i].hours == dateTimeController.Hours() && alarms[i].minutes <= dateTimeController.Minutes())) {
-      tmAlarmTime->tm_mday += 1;
-      tmAlarmTime->tm_wday = (tmAlarmTime->tm_wday + 1) % 7;
-    }
-
-    tmAlarmTime->tm_hour = alarms[i].hours;
-    tmAlarmTime->tm_min = alarms[i].minutes;
-    tmAlarmTime->tm_sec = 0;
-
-    // Handle weekday-only mode
-    if (alarms[i].recurrence == RecurType::Weekdays) {
-      if (tmAlarmTime->tm_wday == 0) { // Sunday, shift 1 day
-        tmAlarmTime->tm_mday += 1;
-      } else if (tmAlarmTime->tm_wday == 6) { // Saturday, shift 2 days
-        tmAlarmTime->tm_mday += 2;
-      }
-    }
-    tmAlarmTime->tm_isdst = -1;
-
-    auto thisAlarmTime = std::chrono::system_clock::from_time_t(std::mktime(tmAlarmTime));
-    auto secondsToThisAlarm = std::chrono::duration_cast<std::chrono::seconds>(thisAlarmTime - now).count();
-
-    if (secondsToThisAlarm > 0 && static_cast<uint32_t>(secondsToThisAlarm) < minSecondsToAlarm) {
-      minSecondsToAlarm = static_cast<uint32_t>(secondsToThisAlarm);
-      nextIndex = i;
-    }
-  }
-
-  return nextIndex;
 }
