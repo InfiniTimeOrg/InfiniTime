@@ -128,6 +128,9 @@ int DfuService::SendDfuRevision(os_mbuf* om) const {
 int DfuService::WritePacketHandler(uint16_t connectionHandle, os_mbuf* om) {
   switch (state) {
     case States::Start: {
+      if (om->om_len < 12) {
+        return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+      }
       softdeviceSize = om->om_data[0] + (om->om_data[1] << 8) + (om->om_data[2] << 16) + (om->om_data[3] << 24);
       bootloaderSize = om->om_data[4] + (om->om_data[5] << 8) + (om->om_data[6] << 16) + (om->om_data[7] << 24);
       applicationSize = om->om_data[8] + (om->om_data[9] << 8) + (om->om_data[10] << 16) + (om->om_data[11] << 24);
@@ -136,6 +139,17 @@ int DfuService::WritePacketHandler(uint16_t connectionHandle, os_mbuf* om) {
                    softdeviceSize,
                    bootloaderSize,
                    applicationSize);
+
+      // The image must fit in its flash area, otherwise it would overwrite the file system that follows it
+      if (applicationSize == 0 || applicationSize > DfuImage::maxSize) {
+        uint8_t data[] {static_cast<uint8_t>(Opcodes::Response),
+                        static_cast<uint8_t>(Opcodes::StartDFU),
+                        static_cast<uint8_t>(ErrorCodes::DataSizeExceedsLimits)};
+        notificationManager.Send(connectionHandle, controlPointCharacteristicHandle, data, sizeof(data));
+        bleController.State(Pinetime::Controllers::Ble::FirmwareUpdateStates::Error);
+        Reset();
+        return 0;
+      }
 
       // Wait until SystemTask has disabled sleeping
       // This isn't quite correct, as we don't actually know
@@ -152,24 +166,25 @@ int DfuService::WritePacketHandler(uint16_t connectionHandle, os_mbuf* om) {
     }
       return 0;
     case States::Init: {
+      if (om->om_len < 12) {
+        return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+      }
       uint16_t deviceType = om->om_data[0] + (om->om_data[1] << 8);
       uint16_t deviceRevision = om->om_data[2] + (om->om_data[3] << 8);
       uint32_t applicationVersion = om->om_data[4] + (om->om_data[5] << 8) + (om->om_data[6] << 16) + (om->om_data[7] << 24);
       uint16_t softdeviceArrayLength = om->om_data[8] + (om->om_data[9] << 8);
-      uint16_t sd[softdeviceArrayLength];
-      for (int i = 0; i < softdeviceArrayLength; i++) {
-        sd[i] = om->om_data[10 + (i * 2)] + (om->om_data[10 + (i * 2) + 1] << 8);
+      // The softdevice array (which isn't used) is followed by the CRC
+      if (om->om_len < 12 + (softdeviceArrayLength * 2)) {
+        return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
       }
       expectedCrc = om->om_data[10 + (softdeviceArrayLength * 2)] + (om->om_data[10 + (softdeviceArrayLength * 2) + 1] << 8);
 
-      NRF_LOG_INFO(
-        "[DFU] -> Init data received : deviceType = %d, deviceRevision = %d, applicationVersion = %d, nb SD = %d, First SD = %d, CRC = %u",
-        deviceType,
-        deviceRevision,
-        applicationVersion,
-        softdeviceArrayLength,
-        sd[0],
-        expectedCrc);
+      NRF_LOG_INFO("[DFU] -> Init data received : deviceType = %d, deviceRevision = %d, applicationVersion = %d, nb SD = %d, CRC = %u",
+                   deviceType,
+                   deviceRevision,
+                   applicationVersion,
+                   softdeviceArrayLength,
+                   expectedCrc);
 
       return 0;
     }
