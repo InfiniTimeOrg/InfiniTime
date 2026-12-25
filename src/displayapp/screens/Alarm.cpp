@@ -395,7 +395,7 @@ void Alarm::ShowInfo() {
   lv_obj_set_style_local_bg_color(btnMessage, LV_BTN_PART_MAIN, LV_STATE_DEFAULT, LV_COLOR_NAVY);
 
   if (alarmController.IsEnabled(selectedAlarmIndex)) {
-    auto timeToAlarm = alarmController.SecondsToAlarm();
+    auto timeToAlarm = alarmController.SecondsToAlarm(selectedAlarmIndex);
 
     auto daysToAlarm = timeToAlarm / 86400;
     auto hrsToAlarm = (timeToAlarm % 86400) / 3600;

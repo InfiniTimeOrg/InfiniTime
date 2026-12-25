@@ -20,6 +20,7 @@
 #include <FreeRTOS.h>
 #include <timers.h>
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include "components/datetime/DateTimeController.h"
 
@@ -41,7 +42,7 @@ namespace Pinetime {
       void ScheduleNextAlarm();
       void DisableAlarm(uint8_t index);
       void SetOffAlarmNow();
-      uint32_t SecondsToAlarm() const;
+      uint32_t SecondsToAlarm(uint8_t index) const;
       void StopAlerting();
       enum class RecurType { None, Daily, Weekdays };
 
@@ -83,6 +84,8 @@ namespace Pinetime {
       void SetRecurrence(uint8_t index, RecurType recurrence);
 
     private:
+      using TimePoint = std::chrono::time_point<std::chrono::system_clock, std::chrono::nanoseconds>;
+
       // Versions 255 is reserved for now, so the version field can be made
       // bigger, should it ever be needed.
       static constexpr uint8_t alarmFormatVersion = 2;
@@ -105,12 +108,11 @@ namespace Pinetime {
       System::SystemTask* systemTask = nullptr;
       TimerHandle_t alarmTimer;
       std::array<AlarmSettings, MaxAlarms> alarms;
-      std::chrono::time_point<std::chrono::system_clock, std::chrono::nanoseconds> alarmTime;
 
       void InitializeAlarmDefaults(uint8_t index);
       void LoadSettingsFromFile();
       void SaveSettingsToFile() const;
-      uint8_t CalculateNextAlarm() const;
+      static uint32_t SecondsToAlarm(const AlarmSettings& alarm, TimePoint now);
     };
   }
 }
