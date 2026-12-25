@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstdint>
+#include <FreeRTOS.h>
+#include <semphr.h>
 #include "drivers/SpiNorFlash.h"
 #include <littlefs/lfs.h>
 
@@ -73,6 +75,11 @@ namespace Pinetime {
 
       lfs_t lfs;
 
+      // littlefs takes it in every call: it is used from several tasks
+      SemaphoreHandle_t mutex = nullptr;
+
+      static int Lock(const struct lfs_config* c);
+      static int Unlock(const struct lfs_config* c);
       static int SectorSync(const struct lfs_config* c);
       static int SectorErase(const struct lfs_config* c, lfs_block_t block);
       static int SectorProg(const struct lfs_config* c, lfs_block_t block, lfs_off_t off, const void* buffer, lfs_size_t size);
