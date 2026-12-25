@@ -197,6 +197,7 @@ namespace Pinetime {
       };
 
       int FSCommandHandler(uint16_t connectionHandle, os_mbuf* om);
+      static bool IsValidRequest(const os_mbuf* om);
       void prepareReadDataResp(ReadHeader* header, ReadResponse* resp);
     };
   }

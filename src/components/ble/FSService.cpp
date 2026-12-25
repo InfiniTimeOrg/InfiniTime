@@ -67,12 +67,20 @@ int FSService::OnFSServiceRequested(uint16_t connectionHandle, uint16_t attribut
     return (res == 0) ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
   }
   if (attributeHandle == transferCharacteristicHandle) {
+    if (context->op != BLE_GATT_ACCESS_OP_WRITE_CHR) {
+      return 0;
+    }
     return FSCommandHandler(connectionHandle, context->om);
   }
   return 0;
 }
 
 int FSService::FSCommandHandler(uint16_t connectionHandle, os_mbuf* om) {
+  // This must be done before sending StartFileTransfer, which prevents the watch from sleeping until StopFileTransfer
+  if (!IsValidRequest(om)) {
+    NRF_LOG_WARNING("[FS_S] -> Invalid request");
+    return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+  }
   auto command = static_cast<commands>(om->om_data[0]);
   NRF_LOG_INFO("[FS_S] -> FSCommandHandler Command %d", command);
   // Just always make sure we are awake...
@@ -89,9 +97,6 @@ int FSService::FSCommandHandler(uint16_t connectionHandle, os_mbuf* om) {
       NRF_LOG_INFO("[FS_S] -> Read");
       auto* header = (ReadHeader*) om->om_data;
       uint16_t plen = header->pathlen;
-      if (plen > maxpathlen) { //> counts for null term
-        return -1;
-      }
       memcpy(filepath, header->pathstr, plen);
       filepath[plen] = 0; // Copy and null terminate string
       ReadResponse resp;
@@ -156,9 +161,6 @@ int FSService::FSCommandHandler(uint16_t connectionHandle, os_mbuf* om) {
       NRF_LOG_INFO("[FS_S] -> Write");
       auto* header = (WriteHeader*) om->om_data;
       uint16_t plen = header->pathlen;
-      if (plen > maxpathlen) { //> counts for null term
-        return -1;             // TODO make this actually return a BLE notif
-      }
       memcpy(filepath, header->pathstr, plen);
       filepath[plen] = 0; // Copy and null terminate string
       fileSize = header->totalSize;
@@ -314,6 +316,7 @@ int FSService::FSCommandHandler(uint16_t connectionHandle, os_mbuf* om) {
       resp.status = (res == 0) ? 1 : res;
       auto* om = ble_hs_mbuf_from_flat(&resp, sizeof(MoveResponse));
       ble_gattc_notify_custom(connectionHandle, transferCharacteristicHandle, om);
+      break;
     }
     default:
       break;
@@ -321,6 +324,46 @@ int FSService::FSCommandHandler(uint16_t connectionHandle, os_mbuf* om) {
   NRF_LOG_INFO("[FS_S] -> done ");
   systemTask.PushMessage(Pinetime::System::Messages::StopFileTransfer);
   return 0;
+}
+
+// Checks that the message contains everything its header announces, and that the paths fit in our buffers
+bool FSService::IsValidRequest(const os_mbuf* om) {
+  const size_t size = om->om_len;
+  if (size < sizeof(commands)) {
+    return false;
+  }
+
+  auto isPathValid = [size](size_t headerSize, size_t pathLength) {
+    return pathLength < maxpathlen && size >= headerSize + pathLength;
+  };
+
+  switch (static_cast<commands>(om->om_data[0])) {
+    case commands::READ:
+      return size >= sizeof(ReadHeader) && isPathValid(sizeof(ReadHeader), ((const ReadHeader*) om->om_data)->pathlen);
+    case commands::READ_PACING:
+      return size >= sizeof(ReadPacing);
+    case commands::WRITE:
+      return size >= sizeof(WriteHeader) && isPathValid(sizeof(WriteHeader), ((const WriteHeader*) om->om_data)->pathlen);
+    case commands::WRITE_DATA:
+      return size >= sizeof(WritePacing) && ((const WritePacing*) om->om_data)->dataSize <= size - sizeof(WritePacing);
+    case commands::DELETE:
+      return size >= sizeof(DelHeader) && isPathValid(sizeof(DelHeader), ((const DelHeader*) om->om_data)->pathlen);
+    case commands::MKDIR:
+      return size >= sizeof(MKDirHeader) && isPathValid(sizeof(MKDirHeader), ((const MKDirHeader*) om->om_data)->pathlen);
+    case commands::LISTDIR:
+      return size >= sizeof(ListDirHeader) && isPathValid(sizeof(ListDirHeader), ((const ListDirHeader*) om->om_data)->pathlen);
+    case commands::MOVE: {
+      if (size < sizeof(MoveHeader)) {
+        return false;
+      }
+      const auto* header = (const MoveHeader*) om->om_data;
+      // Both paths are separated by one byte
+      return isPathValid(sizeof(MoveHeader), header->OldPathLength) &&
+             isPathValid(sizeof(MoveHeader) + header->OldPathLength + 1, header->NewPathLength);
+    }
+    default:
+      return false;
+  }
 }
 
 // Loads resp with file data given a valid filepath header and resp
