@@ -95,8 +95,8 @@ void AlarmController::ScheduleNextAlarm() {
   }
 
   if (alarmFound) {
-    // Changing the period also starts the timer
     xTimerChangePeriod(alarmTimer, secondsToNextAlarm * configTICK_RATE_HZ, 0);
+    xTimerStart(alarmTimer, 0);
   }
 }
 
