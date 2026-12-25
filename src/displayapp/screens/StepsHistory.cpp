@@ -39,7 +39,8 @@ StepsHistory::StepsHistory(const Controllers::MotionController& motionController
     lv_obj_set_pos(bars[i], 0, 3 + i * rowHeight);
     lv_obj_set_style_local_bg_opa(bars[i], LV_BAR_PART_BG, LV_STATE_DEFAULT, LV_OPA_COVER);
     lv_obj_set_style_local_bg_color(bars[i], LV_BAR_PART_BG, LV_STATE_DEFAULT, Colors::bgAlt);
-    lv_obj_set_style_local_radius(bars[i], LV_BAR_PART_BG, LV_STATE_DEFAULT, 10);
+    lv_obj_set_style_local_radius(bars[i], LV_BAR_PART_BG, LV_STATE_DEFAULT, LV_RADIUS_CIRCLE);
+    lv_obj_set_style_local_radius(bars[i], LV_BAR_PART_INDIC, LV_STATE_DEFAULT, LV_RADIUS_CIRCLE);
     lv_bar_set_range(bars[i], 0, barWidth);
   }
 
@@ -72,7 +73,7 @@ void StepsHistory::Refresh() {
   for (uint8_t i = 0; i < nbDays; i++) {
     const uint32_t nbSteps = motionController.NbSteps(i);
     lv_bar_set_value(bars[i], std::min(nbSteps * barWidth / goal, barWidth), LV_ANIM_OFF);
-    lv_obj_set_style_local_bg_color(bars[i], LV_BAR_PART_INDIC, LV_STATE_DEFAULT, nbSteps < goal ? Colors::blue : LV_COLOR_GREEN);
+    lv_obj_set_style_local_bg_color(bars[i], LV_BAR_PART_INDIC, LV_STATE_DEFAULT, nbSteps < goal ? Colors::blue : Colors::highlight);
 
     days += i == 0 ? "Today" : DayName(dayOfWeek.Get(), i);
     days += '\n';

@@ -23,6 +23,11 @@ namespace Pinetime {
         BMA425,
       };
 
+      enum class Days : uint8_t {
+        Today = 0,
+        Yesterday,
+      };
+
       static constexpr uint8_t stepHistorySize = 7; // Number of days, including today
 
       void LoadSteps(FS& fs);
@@ -46,7 +51,11 @@ namespace Pinetime {
         return zHistory[0];
       }
 
-      uint32_t NbSteps(uint8_t daysAgo = 0) const;
+      uint32_t NbSteps(Days day = Days::Today) const {
+        return NbSteps(static_cast<uint8_t>(day));
+      }
+
+      uint32_t NbSteps(uint8_t daysAgo) const;
 
       void ResetTrip() {
         currentTripSteps = 0;

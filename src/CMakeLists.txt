@@ -392,7 +392,6 @@ list(APPEND SOURCE_FILES
         displayapp/screens/BatteryInfo.cpp
         displayapp/screens/Steps.cpp
         displayapp/screens/StepsHistory.cpp
-        displayapp/screens/StepsToday.cpp
         displayapp/screens/Timer.cpp
         displayapp/screens/Dice.cpp
         displayapp/screens/PassKey.cpp
