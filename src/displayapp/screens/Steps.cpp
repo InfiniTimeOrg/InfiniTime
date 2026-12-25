@@ -5,8 +5,6 @@
 
 using namespace Pinetime::Applications::Screens;
 
-using Days = Pinetime::Controllers::MotionController::Days;
-
 static void lap_event_handler(lv_obj_t* obj, lv_event_t event) {
   auto* steps = static_cast<Steps*>(obj->user_data);
   steps->lapBtnEventHandler(event);
@@ -82,7 +80,7 @@ void Steps::Refresh() {
   if (stepsCount.IsUpdated() || stepsGoal.IsUpdated()) {
     lv_label_set_text_fmt(lSteps, "%lu", stepsCount.Get());
     lv_label_set_text_fmt(lStepsGoal, "Goal: %5lu", stepsGoal.Get());
-    lv_label_set_text_fmt(lStepsYesterday, "Yest: %5lu", motionController.NbSteps(Days::Yesterday));
+    lv_label_set_text_fmt(lStepsYesterday, "Yest: %5lu", motionController.NbSteps(1));
     lv_arc_set_value(stepsArc, int16_t(500 * stepsCount.Get() / stepsGoal.Get()));
   }
 

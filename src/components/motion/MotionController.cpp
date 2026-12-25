@@ -1,7 +1,12 @@
 #include "components/motion/MotionController.h"
 
+#include <algorithm>
+#include <cstdlib>
+#include <utility>
+
 #include <task.h>
 
+#include "components/fs/FS.h"
 #include "utility/Math.h"
 
 using namespace Pinetime::Controllers;
@@ -33,18 +38,108 @@ namespace {
     }
     return prevYAngle - yAngle;
   }
+
+  constexpr const char* stepsFileName = "/.system/steps.dat";
 }
 
-void MotionController::AdvanceDay() {
-  --nbSteps; // Higher index = further in the past
-  SetSteps(Days::Today, 0);
-  if (service != nullptr) {
-    service->OnNewStepCountValue(NbSteps(Days::Today));
+void MotionController::LoadSteps(FS& fs) {
+  lfs_file_t file;
+  if (fs.FileOpen(&file, stepsFileName, LFS_O_RDONLY) != LFS_ERR_OK) {
+    return;
+  }
+  StepHistory history;
+  const int size = fs.FileRead(&file, reinterpret_cast<uint8_t*>(&history), sizeof(history));
+  fs.FileClose(&file);
+  if (size != sizeof(history) || history.version != StepHistory::currentVersion) {
+    return;
+  }
+
+  stepHistory = history;
+  stepsBeforeReset = stepHistory.days[0].steps;
+  lastKnownDate = stepHistory.days[0].date;
+}
+
+void MotionController::SaveSteps(FS& fs) {
+  // Clear it before copying the history: steps counted from now on are saved the next time
+  if (!stepsChanged.exchange(false)) {
+    return;
+  }
+  const StepHistory history = stepHistory;
+
+  fs.DirCreate("/.system"); // Does nothing if it exists
+  lfs_file_t file;
+  if (fs.FileOpen(&file, stepsFileName, LFS_O_WRONLY | LFS_O_CREAT) != LFS_ERR_OK) {
+    stepsChanged = true;
+    return;
+  }
+  const int size = fs.FileWrite(&file, reinterpret_cast<const uint8_t*>(&history), sizeof(history));
+  if (fs.FileClose(&file) != LFS_ERR_OK || size != sizeof(history)) {
+    stepsChanged = true;
   }
 }
 
-void MotionController::Update(int16_t x, int16_t y, int16_t z, uint32_t nbSteps) {
-  uint32_t oldSteps = NbSteps(Days::Today);
+bool MotionController::SetDate(std::chrono::sys_days date) {
+  const bool wasDateSet = std::exchange(isDateSet, date >= firstDate);
+  int newDate;
+  if (isDateSet) {
+    newDate = (date - firstDate).count();
+  } else {
+    // Go on from the last known day until the clock is set
+    newDate = lastKnownDate + (std::max(date, std::chrono::sys_days {}) - std::chrono::sys_days {}).count();
+  }
+  newDate %= nbDates;
+
+  DaySteps& today = stepHistory.days[0];
+  if (newDate == today.date) {
+    return false;
+  }
+
+  uint32_t steps = 0;
+  if (isDateSet && !wasDateSet) {
+    // The steps counted since the reboot belong to the day that is known now
+    steps = today.steps - stepsBeforeReset;
+    today.steps = stepsBeforeReset;
+  }
+
+  // Go back to this day if it is known. If not, it replaces a day without steps or else the furthest one:
+  // that's the oldest, unless the clock was wrong for a while
+  auto priority = [newDate](const DaySteps& day) {
+    if (day.date == newDate) {
+      return nbDates + 1;
+    }
+    return day.steps == 0 ? nbDates : std::abs(day.date - newDate);
+  };
+  DaySteps& day = *std::ranges::max_element(stepHistory.days, {}, priority);
+  if (day.date == newDate) {
+    steps += day.steps;
+  }
+  std::swap(today, day);
+  stepsBeforeReset = std::min(steps, maxSteps);
+  today = {.date = static_cast<uint32_t>(newDate), .steps = stepsBeforeReset};
+  stepsChanged = true;
+
+  if (service != nullptr) {
+    service->OnNewStepCountValue(NbSteps());
+  }
+  return true;
+}
+
+uint32_t MotionController::NbSteps(uint8_t daysAgo) const {
+  const DaySteps today = stepHistory.days[0];
+  if (daysAgo == 0) {
+    return today.steps;
+  }
+  for (const DaySteps day : stepHistory.days) {
+    if (day.date == today.date - daysAgo) {
+      return day.steps;
+    }
+  }
+  return 0;
+}
+
+void MotionController::Update(int16_t x, int16_t y, int16_t z, uint32_t sensorSteps) {
+  uint32_t oldSteps = NbSteps();
+  uint32_t nbSteps = std::min(stepsBeforeReset + sensorSteps, maxSteps);
   if (oldSteps != nbSteps && service != nullptr) {
     service->OnNewStepCountValue(nbSteps);
   }
@@ -80,7 +175,10 @@ void MotionController::Update(int16_t x, int16_t y, int16_t z, uint32_t nbSteps)
   if (deltaSteps > 0) {
     currentTripSteps += deltaSteps;
   }
-  SetSteps(Days::Today, nbSteps);
+  if (nbSteps != oldSteps) {
+    stepHistory.days[0].steps = nbSteps;
+    stepsChanged = true;
+  }
 }
 
 MotionController::AccelStats MotionController::GetAccelStats() const {

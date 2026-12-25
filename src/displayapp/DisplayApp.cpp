@@ -333,6 +333,8 @@ void DisplayApp::Refresh() {
         // Without this LVGL gets stuck in the pressed state and will keep refreshing the
         // display activity timer causing the screen to never sleep after timeout
         lvgl.ClearTouchState();
+        // The external memory goes to sleep after this
+        motionController.SaveSteps(filesystem);
         if (msg == Messages::GoToAOD) {
           lcd.LowPowerOn();
           // Record idle entry time

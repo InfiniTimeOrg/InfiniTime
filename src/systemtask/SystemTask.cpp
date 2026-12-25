@@ -137,6 +137,8 @@ void SystemTask::Work() {
 
   motionSensor.Init();
   motionController.Init(motionSensor.DeviceType());
+  motionController.LoadSteps(fs);
+  UpdateDate();
   settingsController.Init();
 
   displayApp.Register(this);
@@ -219,6 +221,7 @@ void SystemTask::Work() {
           GoToSleep();
           break;
         case Messages::OnNewTime:
+          UpdateDate();
           if (alarmController.AnyAlarmEnabled()) {
             alarmController.ScheduleNextAlarm();
           }
@@ -333,8 +336,7 @@ void SystemTask::Work() {
           }
           break;
         case Messages::OnNewDay:
-          motionSensor.ResetStepCounter();
-          motionController.AdvanceDay();
+          UpdateDate();
           break;
         case Messages::OnNewHour:
           using Pinetime::Controllers::AlarmController;
@@ -464,6 +466,12 @@ void SystemTask::UpdateMotion() {
                state == SystemTaskState::Running && motionController.ShouldLowerSleep()) {
       GoToSleep();
     }
+  }
+}
+
+void SystemTask::UpdateDate() {
+  if (motionController.SetDate(dateTimeController.Date())) {
+    motionSensor.ResetStepCounter();
   }
 }
 
