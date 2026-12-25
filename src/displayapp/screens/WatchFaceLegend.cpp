@@ -270,7 +270,8 @@ void WatchFaceLegend::Refresh() {
 
   // ---- Weather ----
   currentWeather = weatherService.Current();
-  if (currentWeather.IsUpdated()) {
+  isNight = weatherService.IsNight();
+  if (currentWeather.IsUpdated() || isNight.IsUpdated()) {
     if (settingsController.GetWeatherFormat() == Controllers::Settings::WeatherFormat::Imperial) {
       lv_label_set_text_static(weatherCaption,
                                "\xC2\xB0"
