@@ -289,7 +289,9 @@ int FSService::FSCommandHandler(uint16_t connectionHandle, os_mbuf* om) {
         vTaskDelay(100); // Allow stuff to actually go out over the BLE conn
         resp.entry++;
       }
-      assert(fs.DirClose(&dir) == 0);
+      // Do not wrap this in assert(): it is compiled out in release builds, and littlefs
+      // would keep a reference to dir, which is allocated on the stack
+      fs.DirClose(&dir);
       resp.file_size = 0;
       resp.path_length = 0;
       resp.flags = 0;
