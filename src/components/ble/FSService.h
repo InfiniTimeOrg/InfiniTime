@@ -198,7 +198,7 @@ namespace Pinetime {
 
       int FSCommandHandler(uint16_t connectionHandle, os_mbuf* om);
       static bool IsValidRequest(const os_mbuf* om);
-      void prepareReadDataResp(ReadHeader* header, ReadResponse* resp);
+      void SendFileChunk(uint16_t connectionHandle, uint32_t chunkOffset, uint32_t chunkSize);
     };
   }
 }
