@@ -28,6 +28,15 @@ using namespace Pinetime::Controllers;
 namespace {
   enum class MessageType : uint8_t { CurrentWeather, Forecast, Unknown };
 
+  // Message sizes, see doc/SimpleWeatherService.md
+  constexpr size_t headerSize = 2;
+  constexpr size_t currentWeatherV0Size = 49;
+  constexpr size_t currentWeatherV1Size = 53;
+  constexpr size_t forecastHeaderSize = 11;
+  constexpr size_t forecastDaySize = 5;
+  constexpr size_t maxMessageSize = currentWeatherV1Size;
+  static_assert(forecastHeaderSize + (SimpleWeatherService::MaxNbForecastDays * forecastDaySize) <= maxMessageSize);
+
   uint64_t ToUInt64(const uint8_t* data) {
     return data[0] + (data[1] << 8) + (data[2] << 16) + (data[3] << 24) + (static_cast<uint64_t>(data[4]) << 32) +
            (static_cast<uint64_t>(data[5]) << 40) + (static_cast<uint64_t>(data[6]) << 48) + (static_cast<uint64_t>(data[7]) << 56);
@@ -125,12 +134,20 @@ void SimpleWeatherService::Init() {
 }
 
 int SimpleWeatherService::OnCommand(struct ble_gatt_access_ctxt* ctxt) {
-  const auto* buffer = ctxt->om;
-  const auto* dataBuffer = buffer->om_data;
+  // Copy the message to a local buffer, as it might be shorter than expected or split between multiple mbufs
+  std::array<uint8_t, maxMessageSize> buffer {};
+  const size_t messageSize = std::min<size_t>(OS_MBUF_PKTLEN(ctxt->om), buffer.size());
+  if (messageSize < headerSize || os_mbuf_copydata(ctxt->om, 0, messageSize, buffer.data()) != 0) {
+    return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+  }
+  const uint8_t* dataBuffer = buffer.data();
 
   switch (GetMessageType(dataBuffer)) {
     case MessageType::CurrentWeather:
       if (GetVersion(dataBuffer) <= 1) {
+        if (messageSize < (GetVersion(dataBuffer) == 0 ? currentWeatherV0Size : currentWeatherV1Size)) {
+          return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+        }
         currentWeather = CreateCurrentWeather(dataBuffer);
         NRF_LOG_INFO("Current weather :\n\tTimestamp : %d\n\tTemperature:%d\n\tMin:%d\n\tMax:%d\n\tIcon:%d\n\tLocation:%s",
                      currentWeather->timestamp,
@@ -146,9 +163,13 @@ int SimpleWeatherService::OnCommand(struct ble_gatt_access_ctxt* ctxt) {
       break;
     case MessageType::Forecast:
       if (GetVersion(dataBuffer) == 0) {
+        if (messageSize < forecastHeaderSize ||
+            messageSize < forecastHeaderSize + (std::min(MaxNbForecastDays, dataBuffer[10]) * forecastDaySize)) {
+          return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+        }
         forecast = CreateForecast(dataBuffer);
         NRF_LOG_INFO("Forecast : Timestamp : %d", forecast->timestamp);
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < forecast->nbDays; i++) {
           NRF_LOG_INFO("\t[%d] Min: %d - Max : %d - Icon : %d",
                        i,
                        forecast->days[i]->minTemperature.PreciseCelsius(),
@@ -220,12 +241,12 @@ bool SimpleWeatherService::IsNight() const {
 
 bool SimpleWeatherService::CurrentWeather::operator==(const SimpleWeatherService::CurrentWeather& other) const {
   return this->iconId == other.iconId && this->temperature == other.temperature && this->timestamp == other.timestamp &&
-         this->maxTemperature == other.maxTemperature && this->minTemperature == other.maxTemperature &&
+         this->maxTemperature == other.maxTemperature && this->minTemperature == other.minTemperature &&
          std::strcmp(this->location.data(), other.location.data()) == 0 && this->sunrise == other.sunrise && this->sunset == other.sunset;
 }
 
 bool SimpleWeatherService::Forecast::Day::operator==(const SimpleWeatherService::Forecast::Day& other) const {
-  return this->iconId == other.iconId && this->maxTemperature == other.maxTemperature && this->minTemperature == other.maxTemperature;
+  return this->iconId == other.iconId && this->maxTemperature == other.maxTemperature && this->minTemperature == other.minTemperature;
 }
 
 bool SimpleWeatherService::Forecast::operator==(const SimpleWeatherService::Forecast& other) const {
