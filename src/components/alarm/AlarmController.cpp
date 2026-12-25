@@ -182,7 +182,7 @@ void AlarmController::LoadSettingsFromFile() {
   }
 
   // Read version byte to determine format
-  uint8_t version;
+  uint8_t version = 0;
   fs.FileRead(&alarmFile, &version, sizeof(version));
   fs.FileSeek(&alarmFile, 0);
 
@@ -219,8 +219,9 @@ void AlarmController::SaveSettingsToFile() const {
   lfs_dir systemDir;
   if (fs.DirOpen("/.system", &systemDir) != LFS_ERR_OK) {
     fs.DirCreate("/.system");
+  } else {
+    fs.DirClose(&systemDir);
   }
-  fs.DirClose(&systemDir);
   lfs_file_t alarmFile;
   if (fs.FileOpen(&alarmFile, "/.system/alarm.dat", LFS_O_WRONLY | LFS_O_CREAT) != LFS_ERR_OK) {
     NRF_LOG_WARNING("[AlarmController] Failed to open alarm data file for saving");
