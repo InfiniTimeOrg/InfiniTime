@@ -62,8 +62,10 @@ void DateTime::SetTimeZone(int8_t timezone, int8_t dst) {
 std::chrono::time_point<std::chrono::system_clock, std::chrono::nanoseconds> DateTime::CurrentDateTime() {
   xSemaphoreTake(mutex, portMAX_DELAY);
   UpdateTime(nrf_rtc_counter_get(portNRF_RTC_REG), false);
+  // 64 bit reads aren't atomic, so take the copy while still holding the mutex
+  auto now = currentDateTime;
   xSemaphoreGive(mutex);
-  return currentDateTime;
+  return now;
 }
 
 void DateTime::UpdateTime(uint32_t systickCounter, bool forceUpdate) {
