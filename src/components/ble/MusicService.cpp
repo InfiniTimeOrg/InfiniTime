@@ -212,13 +212,12 @@ int Pinetime::Controllers::MusicService::getTrackLength() const {
 }
 
 void Pinetime::Controllers::MusicService::event(char event) {
-  auto* om = ble_hs_mbuf_from_flat(&event, 1);
-
   uint16_t connectionHandle = nimble.connHandle();
 
   if (connectionHandle == 0 || connectionHandle == BLE_HS_CONN_HANDLE_NONE) {
     return;
   }
 
+  auto* om = ble_hs_mbuf_from_flat(&event, 1);
   ble_gattc_notify_custom(connectionHandle, eventHandle, om);
 }
