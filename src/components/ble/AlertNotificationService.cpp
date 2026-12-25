@@ -83,39 +83,36 @@ int AlertNotificationService::OnAlert(struct ble_gatt_access_ctxt* ctxt) {
 
 void AlertNotificationService::AcceptIncomingCall() {
   auto response = IncomingCallResponses::Answer;
-  auto* om = ble_hs_mbuf_from_flat(&response, 1);
-
   uint16_t connectionHandle = systemTask.nimble().connHandle();
 
   if (connectionHandle == 0 || connectionHandle == BLE_HS_CONN_HANDLE_NONE) {
     return;
   }
 
+  auto* om = ble_hs_mbuf_from_flat(&response, 1);
   ble_gattc_notify_custom(connectionHandle, eventHandle, om);
 }
 
 void AlertNotificationService::RejectIncomingCall() {
   auto response = IncomingCallResponses::Reject;
-  auto* om = ble_hs_mbuf_from_flat(&response, 1);
-
   uint16_t connectionHandle = systemTask.nimble().connHandle();
 
   if (connectionHandle == 0 || connectionHandle == BLE_HS_CONN_HANDLE_NONE) {
     return;
   }
 
+  auto* om = ble_hs_mbuf_from_flat(&response, 1);
   ble_gattc_notify_custom(connectionHandle, eventHandle, om);
 }
 
 void AlertNotificationService::MuteIncomingCall() {
   auto response = IncomingCallResponses::Mute;
-  auto* om = ble_hs_mbuf_from_flat(&response, 1);
-
   uint16_t connectionHandle = systemTask.nimble().connHandle();
 
   if (connectionHandle == 0 || connectionHandle == BLE_HS_CONN_HANDLE_NONE) {
     return;
   }
 
+  auto* om = ble_hs_mbuf_from_flat(&response, 1);
   ble_gattc_notify_custom(connectionHandle, eventHandle, om);
 }
