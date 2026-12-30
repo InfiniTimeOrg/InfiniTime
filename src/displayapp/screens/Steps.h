@@ -1,11 +1,15 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <lvgl/lvgl.h>
 #include "displayapp/screens/Screen.h"
+#include "displayapp/screens/ScreenList.h"
+#include "displayapp/screens/StepsHistory.h"
 #include <components/motion/MotionController.h>
 #include "displayapp/apps/Apps.h"
 #include "displayapp/Controllers.h"
+#include "displayapp/widgets/PageIndicator.h"
 #include "Symbols.h"
 #include "utility/DirtyValue.h"
 
@@ -42,6 +46,8 @@ namespace Pinetime {
         lv_obj_t* resetButtonLabel;
         lv_obj_t* tripLabel;
 
+        Widgets::PageIndicator pageIndicator {0, 2};
+
         lv_task_t* taskRefresh;
       };
     }
@@ -52,7 +58,18 @@ namespace Pinetime {
       static constexpr const char* icon = Screens::Symbols::shoe;
 
       static Screens::Screen* Create(AppControllers& controllers) {
-        return new Screens::Steps(controllers.motionController, controllers.settingsController);
+        return new Screens::ScreenList<2>(controllers.displayApp,
+                                          0,
+                                          {[&controllers]() -> std::unique_ptr<Screens::Screen> {
+                                             return std::make_unique<Screens::Steps>(controllers.motionController,
+                                                                                     controllers.settingsController);
+                                           },
+                                           [&controllers]() -> std::unique_ptr<Screens::Screen> {
+                                             return std::make_unique<Screens::StepsHistory>(controllers.motionController,
+                                                                                            controllers.settingsController,
+                                                                                            controllers.dateTimeController);
+                                           }},
+                                          Screens::ScreenListModes::UpDown);
       };
 
       static bool IsAvailable(Pinetime::Controllers::FS& /*filesystem*/) {

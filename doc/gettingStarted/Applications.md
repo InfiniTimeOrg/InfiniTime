@@ -43,6 +43,9 @@ InfiniTime has 13 apps on the `main` branch at the time of writing.
 - The Reset button in the bottom middle resets the Trip counter. (Total of all steps taken.)
 - The progress circle shows the percentage of your daily goal completed.
 
+![Steps history UI](/doc/gettingStarted/AppsScreenshots/stepsHistory.png)
+- Swipe up to see the steps of the last 7 days. The bars show the progress to your daily goal and turn green when you reach it.
+
 ### Heartrate
 ![Heartrate UI](/doc/gettingStarted/AppsScreenshots/Heartrate.png)
 - Press Start to start measuring your heartrate.

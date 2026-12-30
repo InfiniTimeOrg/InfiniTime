@@ -67,6 +67,10 @@ namespace Pinetime {
         return static_cast<Days>(daysSinceSunday);
       }
 
+      std::chrono::sys_days Date() const {
+        return std::chrono::year {Year()} / static_cast<int>(Month()) / Day();
+      }
+
       int DayOfYear() const {
         return localTime.tm_yday + 1;
       }

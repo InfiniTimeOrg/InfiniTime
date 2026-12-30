@@ -2,6 +2,7 @@
 #include <cstring>
 #include <littlefs/lfs.h>
 #include <lvgl/lvgl.h>
+#include "nrf_assert.h"
 
 using namespace Pinetime::Controllers;
 
@@ -13,6 +14,10 @@ FS::FS(Pinetime::Drivers::SpiNorFlash& driver)
       .prog = SectorProg,
       .erase = SectorErase,
       .sync = SectorSync,
+#ifdef LFS_THREADSAFE
+      .lock = Lock,
+      .unlock = Unlock,
+#endif
 
       .read_size = 16,
       .prog_size = 8,
@@ -29,6 +34,8 @@ FS::FS(Pinetime::Drivers::SpiNorFlash& driver)
 }
 
 void FS::Init() {
+  mutex = xSemaphoreCreateMutex();
+  ASSERT(mutex != nullptr);
 
   // try mount
   int err = lfs_mount(&lfs, &lfsConfig);
@@ -114,6 +121,16 @@ lfs_ssize_t FS::GetFSSize() {
     ----------- Interface between littlefs and SpiNorFlash -----------
 
 */
+int FS::Lock(const struct lfs_config* c) {
+  Pinetime::Controllers::FS& lfs = *(static_cast<Pinetime::Controllers::FS*>(c->context));
+  return xSemaphoreTake(lfs.mutex, portMAX_DELAY) == pdTRUE ? LFS_ERR_OK : LFS_ERR_IO;
+}
+
+int FS::Unlock(const struct lfs_config* c) {
+  Pinetime::Controllers::FS& lfs = *(static_cast<Pinetime::Controllers::FS*>(c->context));
+  return xSemaphoreGive(lfs.mutex) == pdTRUE ? LFS_ERR_OK : LFS_ERR_IO;
+}
+
 int FS::SectorSync(const struct lfs_config* /*c*/) {
   return 0;
 }
