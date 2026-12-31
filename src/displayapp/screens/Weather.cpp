@@ -104,7 +104,8 @@ Weather::~Weather() {
 
 void Weather::Refresh() {
   currentWeather = weatherService.Current();
-  if (currentWeather.IsUpdated()) {
+  isNight = weatherService.IsNight();
+  if (currentWeather.IsUpdated() || isNight.IsUpdated()) {
     auto optCurrentWeather = currentWeather.Get();
     if (optCurrentWeather) {
       int16_t temp = optCurrentWeather->temperature.Celsius();

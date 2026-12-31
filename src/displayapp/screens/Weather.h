@@ -30,6 +30,7 @@ namespace Pinetime {
         Controllers::SimpleWeatherService& weatherService;
 
         Utility::DirtyValue<std::optional<Controllers::SimpleWeatherService::CurrentWeather>> currentWeather {};
+        Utility::DirtyValue<bool> isNight {};
         Utility::DirtyValue<std::optional<Controllers::SimpleWeatherService::Forecast>> currentForecast {};
 
         lv_obj_t* icon;
