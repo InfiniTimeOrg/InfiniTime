@@ -53,6 +53,8 @@ namespace Pinetime {
 
       class DfuImage {
       public:
+        static constexpr size_t maxSize = 475136;
+
         DfuImage(Pinetime::Drivers::SpiNorFlash& spiNorFlash) : spiNorFlash {spiNorFlash} {
         }
 
@@ -68,7 +70,6 @@ namespace Pinetime {
         bool ready = false;
         size_t chunkSize = 0;
         size_t totalSize = 0;
-        size_t maxSize = 475136;
         size_t bufferWriteIndex = 0;
         size_t totalWriteIndex = 0;
         static constexpr size_t writeOffset = 0x40000;
